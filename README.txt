@@ -1,3 +1,2 @@
-せどり仕入れアシスタント v2.4.8
-
-v2.4.6のバーコード/JAN読み取り処理は変更せず、JAN→商品名取得だけを改修。UPCitemdbに加え、Jina SearchでJANをWeb検索して公開商品ページ等から商品名候補を取得します。取得できない場合はJANを保持し、Google・Amazon・楽天の手動検索へ切り替えます。
+せどり仕入れアシスタント v2.4.9
+JAN読み取りはv2.4.6と同一。商品名取得のみ改善。UPCitemdbに加え、r.jina.ai Reader経由でYahoo/Google/Bingの検索結果を取得してJANから商品名候補を抽出します。
