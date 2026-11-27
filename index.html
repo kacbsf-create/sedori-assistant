@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="せどりv2">
-<title>せどり仕入れアシスタント v2.4.7</title>
+<title>せどり仕入れアシスタント v2.4.8</title>
 <style>
 :root{--navy:#172554;--blue:#2563eb;--bg:#f3f5f9;--card:#fff;--text:#172033;--muted:#64748b;--line:#e2e8f0;--green:#15803d;--red:#b91c1c}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;color:var(--text);padding-bottom:84px}
@@ -29,7 +29,7 @@ footer{position:fixed;bottom:0;left:0;right:0;background:#ffffffed;border-top:1p
 </head>
 <body>
 <div id="reader_tmp" style="display:none"></div>
-<header><h1>📦 せどり仕入れアシスタント v2.4.7</h1><p>店頭スピード重視｜JAN・利益・仕入れ判定を最短操作で</p></header>
+<header><h1>📦 せどり仕入れアシスタント v2.4.8</h1><p>店頭スピード重視｜JAN・利益・仕入れ判定を最短操作で</p></header>
 <main>
 <div class="tabs">
 <button class="tab active" data-tab="scan">商品チェック</button>
@@ -63,7 +63,7 @@ footer{position:fixed;bottom:0;left:0;right:0;background:#ffffffed;border-top:1p
 </div>
 <img id="photoPreview" alt="商品写真プレビュー">
 <div id="lookupStatus" class="result" style="display:none"></div>
-<p class="hint">バーコードは写真からJANを読み取ります。JAN取得後、商品情報DBを照会して商品名・メーカー等を自動入力します。</p>
+<p class="hint">バーコードは写真からJANを読み取ります。JAN取得後、無料のUPCitemdb商品DBを照会して商品名・メーカー等を自動入力します。</p>
 <div class="field"><label>商品名・型番</label><input id="name" placeholder="JAN読み取り後に自動入力"></div>
 <div class="grid">
 <div class="field"><label>JAN・バーコード</label><input id="jan" placeholder="バーコード番号"></div>
@@ -472,36 +472,10 @@ async function lookupProductByJan(jan){
   const st=$('lookupStatus');
   st.style.display='block';
   st.innerHTML='<b>🔎 商品情報を検索中…</b><div class="hint">JAN：'+esc(jan)+'</div>';
-  let found=false;
   let errors=[];
 
-  // Product name lookup only. Barcode/JAN reading code above is intentionally untouched.
-  // Source 1: ProductGuru - free, no API key, browser-friendly JSON endpoint.
-  try{
-    const u='https://myproduct.guru/lookup/'+encodeURIComponent(jan)+'.json';
-    const r=await fetch(u,{method:'GET',headers:{'Accept':'application/json'},cache:'no-store'});
-    if(r.ok){
-      const d=await r.json();
-      const item=d?.product||d?.item||d;
-      const title=item?.name||item?.title||item?.product_name||'';
-      if(title){
-        $('name').value=title;
-        found=true;
-        const brand=item?.brand||item?.manufacturer||'';
-        st.innerHTML='<b>✅ 商品名を自動取得しました</b><div style="margin-top:5px">'+esc(title)+'</div><div class="hint">'+esc(brand)+'</div><div class="hint" style="margin-top:5px">商品情報：ProductGuru</div>';
-      }else{
-        errors.push('ProductGuru：商品情報なし');
-      }
-    }else{
-      errors.push('ProductGuru：HTTP '+r.status);
-    }
-  }catch(e){
-    errors.push('ProductGuru：通信エラー');
-  }
-  if(found)return;
-
-  // Source 2: UPCitemdb fallback. No key required, but browser/CORS availability
-  // depends on the service's current response policy.
+  // 商品名取得だけを担当。バーコード/JAN読み取り処理はこの関数の外にあり、変更しない。
+  // 1) UPCitemdb: 既存候補。取得できれば即採用。
   try{
     const u='https://api.upcitemdb.com/prod/trial/lookup?upc='+encodeURIComponent(jan);
     const r=await fetch(u,{method:'GET',headers:{'Accept':'application/json'},cache:'no-store'});
@@ -510,22 +484,74 @@ async function lookupProductByJan(jan){
       const item=d?.items?.[0];
       if(item?.title){
         $('name').value=item.title;
-        found=true;
         const brand=item.brand||'';
         const model=item.model||'';
         st.innerHTML='<b>✅ 商品名を自動取得しました</b><div style="margin-top:5px">'+esc(item.title)+'</div><div class="hint">'+esc([brand,model].filter(Boolean).join(' / '))+'</div><div class="hint" style="margin-top:5px">商品情報：UPCitemdb</div>';
-      }else{
-        errors.push('UPCitemdb：商品情報なし');
+        return;
       }
-    }else{
-      errors.push('UPCitemdb：HTTP '+r.status);
-    }
-  }catch(e){
-    errors.push('UPCitemdb：通信エラー/CORS');
-  }
-  if(found)return;
+      errors.push('UPCitemdb：商品情報なし');
+    }else errors.push('UPCitemdb：HTTP '+r.status);
+  }catch(e){errors.push('UPCitemdb：通信エラー/CORS');}
 
-  // Manual fallback: JAN is retained and the user can continue the task.
+  // 2) Jina Search: JANをそのままWeb検索し、検索結果から商品名を取得する。
+  // APIキー不要の検索API。商品DBに存在しないJANでも、公開されている販売ページ等から拾える。
+  try{
+    const q=encodeURIComponent(jan);
+    const u='https://s.jina.ai/'+q;
+    const r=await fetch(u,{method:'GET',headers:{'Accept':'application/json'},cache:'no-store'});
+    if(r.ok){
+      const raw=await r.text();
+      let data=null;
+      try{data=JSON.parse(raw);}catch(_){ }
+      const candidates=[];
+      const push=(v)=>{if(v&&typeof v==='object')candidates.push(v)};
+      if(Array.isArray(data))data.forEach(push);
+      if(data?.data){
+        if(Array.isArray(data.data))data.data.forEach(push); else push(data.data);
+      }
+      if(data?.results)Array.isArray(data.results)?data.results.forEach(push):push(data.results);
+
+      // JSON形式を優先。タイトルにJANだけが入っている検索結果は除外し、商品名らしいタイトルを選ぶ。
+      const bad=/^(JAN|JANコード|商品情報|検索結果|検索)$/i;
+      let best='';
+      let bestUrl='';
+      for(const x of candidates){
+        const title=String(x.title||x.name||'').trim();
+        const desc=String(x.description||x.content||'').trim();
+        const url=String(x.url||x.link||'').trim();
+        const combined=(title+' '+desc).replace(/\s+/g,' ').trim();
+        if(!combined.includes(jan)) continue;
+        if(!title || bad.test(title) || title===jan) continue;
+        if(/^(Google|Yahoo!|Bing|Search)/i.test(title)) continue;
+        best=title; bestUrl=url; break;
+      }
+
+      // JSONで取れなかった場合はプレーンテキストから、JANを含む行の前後を候補化。
+      if(!best){
+        const text=raw.replace(/\\n/g,'\n').replace(/\r/g,'');
+        const lines=text.split('\n').map(x=>x.replace(/^\s*[-*#>]+\s*/,'').trim()).filter(Boolean);
+        for(const line of lines){
+          if(!line.includes(jan)) continue;
+          const m=line.match(/\[([^\]]{3,160})\]\((https?:\/\/[^)]+)\)/);
+          const title=(m?m[1]:line.replace(jan,'')).replace(/\s+/g,' ').trim();
+          if(title && !bad.test(title) && title!==jan && !/^https?:\/\//.test(title)){
+            best=title; bestUrl=m?m[2]:''; break;
+          }
+        }
+      }
+
+      if(best){
+        // 検索結果のサイト名・価格だけがタイトルになった場合を避ける軽い正規化。
+        best=best.replace(/\s*\|\s*.*$/,'').trim();
+        $('name').value=best;
+        st.innerHTML='<b>✅ 商品名を自動取得しました</b><div style="margin-top:5px">'+esc(best)+'</div><div class="hint" style="margin-top:5px">商品情報：Web検索</div>'+(bestUrl?'<button class="secondary" style="margin-top:8px" onclick="window.open('+JSON.stringify(bestUrl)+',\'_blank\',\'noopener\')">取得元を確認</button>':'');
+        return;
+      }
+      errors.push('Web検索：商品名候補なし');
+    }else errors.push('Web検索：HTTP '+r.status);
+  }catch(e){errors.push('Web検索：通信エラー/CORS');}
+
+  // 取得できない場合もJANは保持し、手動検索で作業を継続できるようにする。
   const g='https://www.google.com/search?q='+encodeURIComponent('"'+jan+'"');
   const a='https://www.amazon.co.jp/s?k='+encodeURIComponent(jan);
   const r='https://search.rakuten.co.jp/search/mall/'+encodeURIComponent(jan)+'/';
